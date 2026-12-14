@@ -81,6 +81,20 @@ function pullRail(track) {
   track.dispatch('pointermove', { pointerId: 1, clientY: 150 });
 }
 
+test('cockpit shows the active objective and lands via the same summary as the host', () => {
+  const { sendState, element, packets } = openController();
+  sendState({ phase: 'title', mode: 'arcade' });
+  assert.match(element('chapter-label').textContent, /纯屏街机/);
+  sendState({ challenge: { name: '追星飞手', action: '收集引航星', progress: 6, target: 12 } });
+  assert.match(element('chapter-label').textContent, /收集引航星 6\/12/);
+  element('btn-c-stop').dispatch('click');
+  assert.equal(packets.at(-1).type, 'finishVoyage');
+  sendState({ phase: 'gameover', earned: ['追星飞手'] });
+  assert.match(element('chapter-label').textContent, /1 枚勋章/);
+  element('btn-c-stop').dispatch('click');
+  assert.equal(packets.at(-1).type, 'stopToTitle');
+});
+
 test('stick press and release are sent before the next animation frame', () => {
   const { element, packets } = openController();
   const stick = element('joystick-zone');

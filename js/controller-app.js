@@ -545,8 +545,7 @@
     sfx.uiClick();
     vibrate([25, 25]);
     if (calibDialog.open) calibDialog.close();
-    // On the victory card, "land" means: end the voyage and show the flight-log summary
-    bridge.send(state.telemetry.victoryHold ? 'finishVoyage' : 'stopToTitle');
+    bridge.send(state.telemetry.phase === 'playing' ? 'finishVoyage' : 'stopToTitle');
   });
 
   btnModeSwitch.addEventListener('click', () => {
@@ -700,24 +699,31 @@
 
     if (onTitle) {
       waveLabel.textContent = '停机坪待命';
-      chapterLabel.textContent = '借风计划 · 放好玩具即可起飞';
+      chapterLabel.textContent = t.mode === 'arcade' ? '纯屏街机 · 摇杆控制战机' : '实体压屏 · 把玩具放进金框';
+    } else if (phase === 'gameover') {
+      waveLabel.textContent = '航程结算';
+      chapterLabel.textContent = t.earned?.length ? `★ 本局获得 ${t.earned.length} 枚勋章` : '已返航 · 可查看大屏结算';
     } else {
       waveLabel.textContent = `第${t.wave || 1}幕 · ${(t.distanceKm || 0).toFixed(1)}km`;
-      chapterLabel.textContent = t.paused
-        ? `⏸ 已悬停 · ${t.chapterTitle || '航行中'}`
-        : (t.chapterTitle || '第一航段 · 晴空借风');
+      const mission = t.challenge;
+      if (t.paused) chapterLabel.textContent = t.victoryHold ? '三幕通关' : '航程已暂停';
+      else if (mission && !t.tutorialActive && !t.bossHp) {
+        chapterLabel.textContent = mission.progress === mission.target
+          ? `★ ${mission.name} +${mission.bonus}`
+          : `☆ ${mission.action} ${mission.progress}/${mission.target}`;
+      } else chapterLabel.textContent = t.chapterTitle || '第一航段 · 晴空借风';
     }
 
     // Header Pause & Stop visibility
     btnCPause.hidden = !isPlaying;
     btnCStop.hidden = onTitle;
-    btnCStop.textContent = t.victoryHold && t.paused ? '🛬 降落结算' : '⏹ 返航';
+    btnCStop.textContent = !isPlaying ? '停机坪' : (t.victoryHold ? '降落结算' : '返航结算');
     if (isPlaying) {
       btnCPause.textContent = t.paused ? '▶ 继续' : '⏸ 暂停';
       btnCPause.classList.toggle('warn', Boolean(t.paused));
     }
 
-    btnModeSwitch.textContent = t.mode === 'tabletop' ? '实体压屏' : '虚拟战机';
+    btnModeSwitch.textContent = t.mode === 'tabletop' ? '实体压屏' : '纯屏街机';
     btnPureCam.classList.toggle('active', Boolean(t.pureCamera));
 
     renderPrimaryControl(t);

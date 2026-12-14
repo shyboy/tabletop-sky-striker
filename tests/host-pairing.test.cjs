@@ -82,6 +82,30 @@ test('holding P or Escape toggles the pause menu just once per press', async () 
   }
 });
 
+test('arcade training, camera and return buttons follow the current flight state', async () => {
+  const { engine, get } = await openHost('http://localhost:8780/?room=TEST', endpoints);
+  engine.updateRig({ shape: 'car', mode: 'arcade' });
+  assert.equal(get('btn-title-calib').hidden, true);
+  assert.equal(engine.toyLabel, '桌面小车');
+  assert.match(get('mission-goal').textContent, /撞飞小型敌机/);
+  engine.startMission();
+  assert.match(get('coach-goal').textContent, /移动战机/);
+  engine.updateRig({ mode: 'tabletop' });
+  assert.match(get('coach-goal').textContent, /玩具不动/);
+  engine.setManualPause(true);
+  get('btn-pure-camera').dispatch('click');
+  assert.equal(engine.isPaused, false);
+  assert.equal(engine.rig.pureCamera, true);
+  engine.setManualPause(true);
+  get('btn-pause-stop').dispatch('click');
+  assert.equal(engine.phase, 'gameover');
+  assert.equal(engine.rig.pureCamera, false);
+  assert.equal(get('gameover-overlay').hidden, false);
+  get('btn-go-title').dispatch('click');
+  assert.equal(engine.phase, 'title');
+  assert.equal(get('btn-title-calib').hidden, false);
+});
+
 test('pairing prefers the current LAN origin and keeps both QR codes on it', async () => {
   const { get } = await openHost('https://10.0.0.9:8781/?room=ABCD', endpoints);
   assert.equal(get('host-select').value, 'https://10.0.0.9:8781');

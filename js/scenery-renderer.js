@@ -32,7 +32,7 @@
   // Shallows, basalt and nebula dust give each chapter a silhouette of its own.
   // These colours belong to the scenery; reward stars and danger cues render above it.
   const BANKS = {
-    day:    { rim: '#85c9bc', middle: '#cfb284', outer: '#996f59', relief: 13, spacing: 145 },
+    day:    { rim: '#8ae4cc', middle: '#f5d99f', outer: '#196e64', relief: 19, spacing: 130 },
     sunset: { rim: '#e7a082', middle: '#9b596e', outer: '#4d365d', relief: 26, spacing: 95 },
     night:  { rim: '#819ccf', middle: '#485b9a', outer: '#343e78', relief: 19, spacing: 190 }
   };
@@ -361,9 +361,9 @@
       const g = ctx.createLinearGradient(0, 0, 0, h);
       if (sky === 'day') {
         g.addColorStop(0, '#16495e');
-        g.addColorStop(0.24, '#21677b');
-        g.addColorStop(0.52, '#31899a');
-        g.addColorStop(0.78, '#50a7aa');
+        g.addColorStop(0.24, '#095478');
+        g.addColorStop(0.52, '#0d8bab');
+        g.addColorStop(0.78, '#2db7b0');
         g.addColorStop(1, '#83c3b5');
       } else if (sky === 'sunset') {
         g.addColorStop(0, '#17133b');
@@ -2127,16 +2127,17 @@
       };
       const strata = [
         { inset: 0, alpha: 0.32, color: bank.rim },
-        { inset: 9, alpha: sky === 'day' ? 0.86 : 0.55, color: bank.middle },
-        { inset: 32, alpha: sky === 'day' ? 0.94 : 0.62, color: bank.outer }
+        { inset: sky === 'day' ? 16 : 9, alpha: sky === 'day' ? 0.92 : 0.55, color: bank.middle },
+        { inset: 32, alpha: sky === 'day' ? 1 : 0.62, color: bank.outer }
       ];
       for (const side of [-1, 1]) {
         for (const layer of strata) {
           ctx.fillStyle = layer.color;
           ctx.globalAlpha = layer.alpha * strength;
           ctx.beginPath();
-          for (let y = y0; y <= y1 + 14; y += 14) {
-            const x = bankX(y, side) + side * layer.inset * spacing;
+          for (let y = y0; y <= y1 + 8; y += 8) {
+            const tide = sky === 'day' ? Math.sin(lane.lyAt(y) * .035 + layer.inset) * 4 : 0;
+            const x = bankX(y, side) + side * (layer.inset + tide) * spacing;
             if (y === y0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
@@ -2147,25 +2148,16 @@
           ctx.fill();
         }
         if (sky === 'day') {
-          // Broad, matte bluff faces. Sample in world space so a turn or a boost
-          // carries the same headland through the frame without changing its shape.
-          const faceHeight = 96;
-          const first = Math.floor(lane.lyAt(y0) / faceHeight);
-          const last = Math.ceil(lane.lyAt(y1) / faceHeight);
-          const originY = anchorY - lane.lyAt(anchorY);
-          ctx.fillStyle = '#604e52';
-          ctx.globalAlpha = 0.30 * strength;
+          // Follow the world-space shoreline so the foam travels with each bay.
+          ctx.strokeStyle = '#d7fff4';
+          ctx.globalAlpha = .5 * strength;
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          for (let k = first; k < last; k++) {
-            const top = originY + k * faceHeight;
-            const bottom = top + faceHeight;
-            const width = 88 + 95 * hash2D(k, side);
-            ctx.moveTo(bankX(top, side) + side * 42 * spacing, top);
-            ctx.lineTo(bankX(bottom, side) + side * 48 * spacing, bottom);
-            ctx.lineTo(bankX(top, side) + side * width * spacing, top + faceHeight * 0.32);
-            ctx.closePath();
+          for (let y = y0; y <= y1; y += 8) {
+            const surf = 6 + Math.sin(lane.lyAt(y) * .07) * 3;
+            ctx.lineTo(bankX(y, side) + side * surf * spacing, y);
           }
-          ctx.fill();
+          ctx.stroke();
         }
       }
 

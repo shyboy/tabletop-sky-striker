@@ -142,7 +142,7 @@
   // darker, calmer, fewer bright shapes - so the craft and every bullet sit clearly on top of it.
   // veil = dark wash over the scenery, cloud = cloud & island opacity, sun = glare, lines = grid / speed lines / stars.
   const BG_CALM = {
-    normal: { label: '标准', veil: 0.3, cloud: 0.26, sun: 0.25, lines: 0.12 },
+    normal: { label: '标准', veil: 0.24, cloud: 0.39, sun: 0.35, lines: 0.12 },
     dark: { label: '压暗', veil: 0.42, cloud: 0.16, sun: 0.14, lines: 0.08 },
     max: { label: '很暗', veil: 0.56, cloud: 0.08, sun: 0.06, lines: 0.04 }
   };
@@ -172,21 +172,26 @@
   const VEIL_RGB = { day: '10, 34, 66', sunset: '34, 12, 36', night: '2, 6, 18' };
   const TUTORIAL_KEY = 'skyStriker.tutorialDone.v1';
   const TOY_KEY = 'skyStriker.toy';
+  const STAMP_KEY = 'skyStriker.stamps.v1';
+  const STAMP_BONUS = 1000;
   const TOY_CALIBRATION_FIELDS = ['shape', 'toyName', 'hitSize', 'width', 'length', 'anchorY'];
 
   // Toy personality: what sits on the tablet changes how it flies
   const TOY_TRAITS = {
     jet: {
       label: '灵巧型', icon: '✈️', maxHp: 90, lateral: 1.15, fireRate: 0.85, dmg: 1, core: 9, rollCd: 1.6, gustCd: 1,
-      desc: '速度快、射速高、判定小，但机体较薄；翻滚冷却更短'
+      name: '桌面小飞机', desc: '横移灵活，翻滚恢复快',
+      challenge: { name: '追星飞手', action: '收集引航星', target: 12 }
     },
     car: {
       label: '坦克型', icon: '🚗', maxHp: 140, lateral: 0.85, fireRate: 1.16, dmg: 1.32, core: 13, rollCd: 2.2, gustCd: 1, bumper: true,
-      desc: '机体厚、子弹重；撞上小型敌机会直接把它撞飞'
+      name: '桌面小车', desc: '装甲厚，能撞飞小型敌机',
+      challenge: { name: '破阵先锋', action: '撞飞小型敌机', target: 3 }
     },
     orb: {
       label: '守护型', icon: '🧿', maxHp: 105, lateral: 1.02, fireRate: 0.94, dmg: 1.04, core: 11, rollCd: 2.0, gustCd: 0.75, satellite: true,
-      desc: '自带环绕护卫球拦截子弹，顺风充能更快'
+      name: '桌面瓶盖', desc: '护卫球挡弹，顺风充能快',
+      challenge: { name: '驭风使者', action: '顺风反弹敌弹', target: 12 }
     }
   };
   const HIT_SIZE = { small: 0.75, normal: 1, large: 1.5 };
@@ -369,6 +374,8 @@
       this.prevGpL2 = 0;
 
       this.best = loadBest();
+      const stamps = loadJSON(STAMP_KEY, []);
+      this.stamps = Object.keys(TOY_TRAITS).filter(key => Array.isArray(stamps) && stamps.includes(key));
       this._musicKey = null;
       this._musicIntensity = -1;
       this._musicPaused = null;
@@ -465,6 +472,7 @@
       this.starRouteIndex = 0;
       this.starMagnet = 0;
       this.perfectRoutes = 0;
+      this.challengeCounts = { jet: 0, car: 0, orb: 0 };
       this.medalValue = 100;
       this.storyCleared = false;
       this.slowMo = 0;
@@ -585,6 +593,7 @@
       this.skillDraftOpen = false;
       if (this.roguelite) this.roguelite.reset({});
       this.phase = 'title';
+      this.rig.pureCamera = false;
       this.gameOver = false;
       this.manualPaused = false;
       this.calibHighlightTimer = 9999; // Keep golden helipad visible on title screen!
@@ -644,9 +653,9 @@
       return this.manualPaused;
     }
 
-    // End the voyage voluntarily (from the victory card): straight to the flight-log summary
+    // Landing from pause, the cockpit or the victory card leads to the same flight log.
     finishVoyage() {
-      if (this.phase !== 'playing') return;
+      if (this.phase !== 'playing' || this.skillDraftOpen) return;
       this.victoryHold = false;
       this.manualPaused = false;
       this.phase = 'gameover';
@@ -721,6 +730,7 @@
       if (patch.shape && this.player) this._applyToyTraits(this.phase !== 'playing');
 
       if (previous.mode !== this.rig.mode) {
+        if (this.tutorial) this._emitCoach();
         // Existing shots use the previous mode's reference frame.
         for (const b of this.enemyBullets) b.life = 0;
         if (this.contrails) {
@@ -800,6 +810,11 @@
         hp: Math.ceil((this.player.hp / this.player.maxHp) * 100),
         toyLabel: this.toyLabel,
         toyTrait: this.traits.label,
+        toyInfo: `耐久 ${this.traits.maxHp} · ${this.traits.desc}`,
+        challenge: { ...this.traits.challenge, progress: this.challengeCounts[this.rig.shape], bonus: STAMP_BONUS },
+        stamps: [...this.stamps],
+        earned: this.stamps.filter(key => this.challengeCounts[key] === TOY_TRAITS[key].challenge.target)
+          .map(key => TOY_TRAITS[key].challenge.name),
         crewAssists: this.crewAssists,
         nukes: this.player.nukes,
         weaponLv: this.player.weaponLv,
@@ -823,6 +838,25 @@
       };
     }
 
+    // Keep separate counters when either screen changes the toy during calibration.
+    _advanceChallenge(shape, amount = 1) {
+      if (this.phase !== 'playing' || this.tutorial || this.rig.shape !== shape || !amount) return;
+      const { target } = this.traits.challenge;
+      if (this.challengeCounts[shape] >= target) return;
+      this.challengeCounts[shape] = Math.min(target, this.challengeCounts[shape] + amount);
+      this._stateDirty = true;
+      if (this.challengeCounts[shape] < target) return;
+
+      this.score += STAMP_BONUS;
+      if (!this.stamps.includes(shape)) {
+        this.stamps.push(shape);
+        saveJSON(STAMP_KEY, this.stamps);
+      }
+      this._sfx('comboMilestone', 25);
+      this.shockwaves.push({ x: this._playerWorldX(), y: this._playerWorldY(),
+        r: 20, maxR: 128, color: '#ffe49a', life: 0.5, maxLife: 0.5, width: 5 });
+    }
+
     // Rank rewards clean flying, not score (medals make score explode)
     _rankForRun(score, bossKills, cleared) {
       if (cleared && this.hitsTaken <= 4 && !this.rig.godMode && this.rig.difficulty !== 'easy') return 'S';
@@ -832,6 +866,7 @@
     }
 
     _endRun() {
+      this.rig.pureCamera = false;
       const score = Math.floor(this.score);
       const prev = this.best;
       const newRecord = score > prev.score;
@@ -1098,12 +1133,15 @@
         });
       }
 
+      let reflected = 0;
       for (const eb of this.enemyBullets) {
+        if (!eb.reflected && eb.life > 0) reflected++;
         eb.vy = -700 - pw * 400 - Math.random() * 220;
         eb.vx = (eb.x - cx) * 1.8 + (Math.random() - 0.5) * 220;
         eb.reflected = true;
         eb.color = '#67e8f9';
       }
+      this._advanceChallenge('orb', reflected);
 
       const boss = this.boss;
       for (let i = this.enemies.length - 1; i >= 0; i--) {
@@ -1920,7 +1958,7 @@
     }
 
     get toyLabel() {
-      return this.rig.toyName || '桌面小飞机';
+      return this.rig.toyName || this.traits.name;
     }
 
     // Radius of the bullet hit core (independent of the toy's physical size)
@@ -2584,7 +2622,7 @@
           total: TUTORIAL_STEPS.length,
           id: step.id,
           title: step.title,
-          goal: step.goal,
+          goal: step.id === 'move' && this.rig.mode === 'arcade' ? '左右移动战机，试着飞到另一侧。' : step.goal,
           progress: step.id === 'shoot' ? `${Math.min(tu.kills, step.need)}/${step.need}` : '',
           phone: step.phone,
           touch: step.touch,
@@ -2688,6 +2726,7 @@
         star.collected = true;
         route.collected++;
         this.score += STAR_ROUTE.points;
+        this._advanceChallenge('jet');
         this._sfx('medal', route.collected);
       }
       if (route.collected === STAR_ROUTE.count) {
@@ -2872,7 +2911,10 @@
             this.screenShake = Math.max(this.screenShake, 6);
             this._rumbleGamepad(0.4, 120);
             this._damageEnemy(e, 9999, i);
-            if (e.dead) continue;
+            if (e.dead) {
+              if (e.type !== 'mine') this._advanceChallenge('car');
+              continue;
+            }
           }
           const landed = this._hurtPlayer(INCOMING_DAMAGE.collision);
           if (!e.isBoss) {
@@ -4163,7 +4205,7 @@
         ctx.fillRect(0, 0, W, H);
       }
 
-      // 7. Frameless Aviation Telemetry HUD & Cinematic Story Chapter Banner (only when playing & not pureCamera)
+      // 7. Flight instruments and story banner
       if (!this.rig.pureCamera && this.phase !== 'title') {
         this._renderMinimalHUD(ctx, W, H);
         if (this.roguelite && this.phase === 'playing' && !this.boss) {
@@ -5416,7 +5458,7 @@
           ctx.strokeStyle = '#143444';
           ctx.lineWidth = 3;
           ctx.fillStyle = '#d9ffff';
-          const label = `全收 +${STAR_ROUTE.bonus}`;
+          const label = `引航星 · 全收 +${STAR_ROUTE.bonus}`;
           ctx.strokeText(label, last.x, last.y - 24);
           ctx.fillText(label, last.x, last.y - 24);
         }
@@ -5652,7 +5694,7 @@
 
     _hudPanelH() {
       const extraRow = (this.starRoute || this.starMagnet > 0 || this.medalValue > 100 || this.breath > 0.1 || this.lungs < 0.999) ? 16 : 0;
-      return 54 + extraRow + (this.roguelite ? 18 : 0);
+      return 55 + extraRow + (this.tutorial ? 0 : 18) + (this.roguelite && !this.boss ? 18 : 0);
     }
 
     // Boss bar and banners sit beside the telemetry clusters on wide screens, beneath them on narrow ones
@@ -5714,7 +5756,6 @@
       ctx.restore();
     }
 
-    // Frameless aviation telemetry HUD split cleanly across top corners so the sky stays open.
     // Each corner fades gently whenever the player craft flies underneath it.
     _renderMinimalHUD(ctx, W, H) {
       const p = this.player;
@@ -5736,19 +5777,14 @@
       const L = x0 + 6;
       const R = x0 + panelW;
 
-      // ===== TOP-LEFT: Frameless Hull, Loadout & Chapter Telemetry =====
+      // Hull, loadout and chapter telemetry
       ctx.save();
       ctx.globalAlpha = this._hudAlpha;
-
-      // Delicate aviation left-edge calibration hairline + micro brackets (no heavy box)
-      const bracketH = panelH - (this.roguelite && !this.boss ? 2 : 6);
-      ctx.strokeStyle = 'rgba(250, 243, 225, 0.36)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(x0 + 5, y0 + 1);
-      ctx.lineTo(x0, y0 + 1);
-      ctx.lineTo(x0, y0 + bracketH);
-      ctx.lineTo(x0 + 5, y0 + bracketH);
+      this._roundRectPath(ctx, x0 - 5, y0 - 4, panelW + 14, panelH + 9, 11);
+      ctx.fillStyle = 'rgba(5, 32, 40, 0.76)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(174, 227, 215, 0.36)';
+      ctx.lineWidth = 1;
       ctx.stroke();
 
       ctx.shadowColor = 'rgba(4, 16, 22, 0.85)';
@@ -5759,12 +5795,12 @@
       const hpPct = Math.max(0, Math.ceil(frac * 100));
       const maxShieldPips = this._mods().maxShields || 2;
       const pipsW = 2 + maxShieldPips * 11;
-      const pctW = 30;
-      const barX = L + 26;
+      const pctW = 36;
+      const barX = L + 31;
       const barW = Math.max(46, R - pipsW - pctW - barX);
 
       ctx.textAlign = 'left';
-      ctx.font = `700 10px ${sansFont}`;
+      ctx.font = `700 12px ${sansFont}`;
       ctx.fillStyle = '#d2e1dc';
       ctx.fillText('机体', L, y0 + 12);
 
@@ -5785,7 +5821,7 @@
       ctx.shadowColor = 'rgba(4, 16, 22, 0.85)';
       ctx.shadowBlur = 3;
       ctx.textAlign = 'right';
-      ctx.font = `700 10px ${monoFont}`;
+      ctx.font = `700 12px ${monoFont}`;
       ctx.fillStyle = frac <= 0.3 && !this.rig.godMode ? '#fca5a5' : '#faf3e1';
       ctx.fillText(this.rig.godMode ? '护航' : `${hpPct}%`, R - pipsW - 2, y0 + 12);
 
@@ -5803,7 +5839,7 @@
       }
 
       // Row 2: Firepower segments, wingmen, nukes, gust readiness
-      const ry = y0 + 28;
+      const ry = y0 + 31;
       ctx.shadowColor = 'rgba(4, 16, 22, 0.85)';
       ctx.shadowBlur = 3;
       ctx.textAlign = 'left';
@@ -5821,14 +5857,14 @@
 
       ctx.shadowColor = 'rgba(4, 16, 22, 0.85)';
       ctx.shadowBlur = 3;
-      ctx.font = `700 10.5px ${sansFont}`;
-      ctx.fillStyle = p.droneCount > 0 ? '#93ded0' : 'rgba(210, 225, 220, 0.45)';
-      ctx.fillText(`僚${p.droneCount}`, L + 48, ry);
-      ctx.fillStyle = p.nukes > 0 ? '#ffbe69' : 'rgba(210, 225, 220, 0.45)';
-      ctx.fillText(`核${p.nukes}`, L + 74, ry);
+      ctx.font = `700 12px ${sansFont}`;
+      ctx.fillStyle = p.droneCount > 0 ? '#93ded0' : '#b3cbc8';
+      ctx.fillText(`僚机${p.droneCount}`, L + 46, ry);
+      ctx.fillStyle = p.nukes > 0 ? '#ffbe69' : '#b3cbc8';
+      ctx.fillText(`核弹${p.nukes}`, L + (W < 560 ? 86 : 100), ry);
 
       const gustPct = p.gustCooldown <= 0 ? 1 : 1 - p.gustCooldown / p.gustMaxCooldown;
-      const gx = L + 109;
+      const gx = R - 33;
       ctx.shadowBlur = 0;
       ctx.strokeStyle = 'rgba(250, 243, 225, 0.24)';
       ctx.lineWidth = 2;
@@ -5845,20 +5881,20 @@
       ctx.fillText(gustPct >= 1 ? '顺风' : '充能', gx + 9, ry);
 
       // Row 3: Chapter progress towards the blockade (or tutorial / boss state)
-      const py4 = y0 + 44;
-      ctx.font = `700 10px ${sansFont}`;
+      const py4 = y0 + 49;
+      ctx.font = `700 11px ${sansFont}`;
       ctx.fillStyle = '#d2e1dc';
       const roman = ['Ⅰ', 'Ⅱ', 'Ⅲ'][ch.idx] || '';
       const tag = ch.loop > 0 ? `∞${ch.loop + 1}·${roman}` : roman;
       if (this.tutorial) {
         ctx.fillStyle = '#ffbe69';
-        ctx.fillText('🎓 新手引导中', L, py4);
+        ctx.fillText(`新手引导中  ${this.tutorial.idx + 1} / ${TUTORIAL_STEPS.length}`, L, py4);
       } else if (this.boss) {
         ctx.fillStyle = '#fca5a5';
         ctx.fillText(`${tag} 封锁线交战中`, L, py4);
       } else {
         ctx.fillText(tag, L, py4);
-        const bx = L + 22;
+        const bx = L + (ch.loop > 0 ? 48 : 22);
         const bw = Math.max(48, R - bx - 14);
         ctx.shadowBlur = 0;
         ctx.fillStyle = 'rgba(7, 25, 31, 0.62)';
@@ -5877,7 +5913,7 @@
       // Row 4 (only while active): star route / medal chain and lung gauge
       const hasExtraRow = this.starRoute || this.starMagnet > 0 || this.medalValue > 100 || this.breath > 0.1 || this.lungs < 0.999;
       if (hasExtraRow) {
-        const r5 = y0 + 59;
+        const r5 = y0 + 66;
         ctx.textAlign = 'left';
         ctx.font = `700 10px ${sansFont}`;
         if (this.starRoute || this.starMagnet > 0) {
@@ -5888,7 +5924,7 @@
           ctx.fillText(`★${this.medalValue}`, L, r5);
         }
         if (this.breath > 0.1 || this.lungs < 0.999) {
-          const lx = L + 60;
+          const lx = L + 68;
           ctx.fillStyle = this.lungsExhausted ? '#94a3b8' : '#93ded0';
           ctx.fillText(this.lungsExhausted ? '换气中' : '肺活量', lx, r5);
           const lw = Math.max(24, R - (lx + 38));
@@ -5899,45 +5935,55 @@
           ctx.fillRect(lx + 38, r5 - 5.5, lw * clamp(this.lungs, 0, 1), 3.5);
         }
       }
+      if (!this.tutorial) {
+        const { action, name, target } = this.traits.challenge;
+        const count = this.challengeCounts[this.rig.shape];
+        const y = y0 + (hasExtraRow ? 84 : 67);
+        if (count === target) {
+          ctx.fillStyle = '#ffce762b';
+          ctx.fillRect(L - 4, y - 13, R - L + 8, 17);
+        }
+        ctx.font = `700 12px ${sansFont}`;
+        ctx.fillStyle = count === target ? '#ffce76' : '#f9ecd3';
+        ctx.textAlign = 'left';
+        ctx.fillText(count === target ? `★ ${name}` : `☆ ${action}`, L, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(count === target ? `+${STAMP_BONUS}` : `${count}/${target}`, R, y);
+      }
       ctx.restore();
 
-      // ===== TOP-RIGHT: Frameless Aviation Score, Dynamic Heading & Distance =====
+      // Score, heading and distance
       ctx.save();
       ctx.globalAlpha = this._hudRightAlpha;
-      const wide = W >= 460;
-      const rx = W - (wide ? 62 : 56);
+      const wide = W >= 490;
+      const rx = W - (wide ? 75 : 70);
       const rightY = y0;
+      const scoreWidth = wide ? 151 : Math.min(75, rx - R - 12);
+      this._roundRectPath(ctx, rx - scoreWidth, rightY - 4, scoreWidth + 9, 44, 11);
+      ctx.fillStyle = 'rgba(5, 32, 40, 0.76)';
+      ctx.fill();
 
       ctx.shadowColor = 'rgba(4, 16, 22, 0.88)';
       ctx.shadowBlur = 4;
       ctx.textAlign = 'right';
-      ctx.font = `700 ${wide ? 15.5 : 13}px ${monoFont}`;
+      ctx.font = `700 ${wide ? 19 : 14}px ${monoFont}`;
       ctx.fillStyle = '#faf3e1';
-      ctx.fillText(String(Math.floor(this.score)).padStart(7, '0'), rx, rightY + 14);
+      ctx.fillText(String(Math.floor(this.score)).padStart(7, '0'), rx, rightY + 15, scoreWidth - 4);
 
       const hdgDeg = ((Math.round((p.bank || 0) * 18) % 360) + 360) % 360;
       const hdgStr = String(hdgDeg).padStart(3, '0');
-      ctx.font = `600 10px ${monoFont}`;
+      ctx.font = `600 11px ${monoFont}`;
       ctx.fillStyle = '#93ded0';
       const rightSub = wide
         ? `HDG ${hdgStr}° · ${this.distanceKm.toFixed(1)} KM`
         : `${this.distanceKm.toFixed(1)} KM`;
-      ctx.fillText(rightSub, rx, rightY + 27);
-
-      // Subtle right-edge aviation tick next to the pause FAB
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = 'rgba(255, 190, 105, 0.42)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(rx + 5, rightY + 3);
-      ctx.lineTo(rx + 5, rightY + 29);
-      ctx.stroke();
+      ctx.fillText(rightSub, rx, rightY + 32, scoreWidth - 5);
 
       // Combo: clean typographic counter nestled below top-right telemetry
       if (this.combo >= 5) {
         const mult = 1 + Math.min(2.0, this.combo * 0.05);
         const cx = wide ? rx : W - 14;
-        const cy = y0 + (wide ? 54 : 62);
+        const cy = y0 + 64;
         ctx.shadowColor = 'rgba(4, 16, 22, 0.78)';
         ctx.shadowBlur = 4;
         const pulse = this.comboPulse > 0 ? 1 + this.comboPulse * 0.85 : 1;

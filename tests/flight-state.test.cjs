@@ -273,6 +273,7 @@ test('steering along all six guide stars awards one bonus and attracts distant l
       engine.step(1 / 60);
     }
     assert.equal(engine.perfectRoutes, 1, mode);
+    assert.equal(engine.getPublicState().challenge.progress, 6);
     assert.equal(engine.score - startScore, 1100);
     assert.equal(engine.starMagnet, 4);
     engine._spawnPowerup(engine._playerWorldX() + 380, engine._playerWorldY(), 'heal');
@@ -283,8 +284,74 @@ test('steering along all six guide stars awards one bonus and attracts distant l
     assert.equal(engine.perfectRoutes, 1);
     engine.startMission({ tutorial: false });
     assert.equal(engine.perfectRoutes, 0);
+    assert.equal(engine.getPublicState().challenge.progress, 0);
     assert.equal(engine.starRouteIndex, 0);
   }
+});
+
+test('guide stars accumulate across lines, with a single challenge bonus per flight and a lasting stamp', () => {
+  const values = new Map();
+  const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
+  const { engine } = createFlight(storage);
+  engine.startMission({ tutorial: false });
+  const flyLine = () => {
+    engine.starRoute = { collected: 0, stars: Array.from({ length: 6 }, () => ({ x: 0, y: 0 })) };
+    engine._stepStarRoute(0, 0, 0);
+  };
+  flyLine();
+  flyLine();
+  flyLine();
+  assert.equal(engine.score, 3 * 1100 + 1000);
+  assert.equal(engine.getPublicState().challenge.progress, 12);
+  engine.finishVoyage();
+  assert.deepEqual([...engine.getPublicState().earned], ['追星飞手']);
+  assert.equal(engine.best.score, 4300);
+  const next = createFlight(storage).engine;
+  assert.deepEqual([...next.getPublicState().stamps], ['jet']);
+  assert.equal(next.getPublicState().earned.length, 0);
+  next.startMission({ tutorial: false });
+  assert.equal(next.getPublicState().challenge.progress, 0);
+});
+
+test('car bumps and wind reflections count only for the matching toy after training', () => {
+  const { engine } = createFlight();
+  engine.updateRig({ shape: 'orb' });
+  engine.startMission({ tutorial: true });
+  const gust = n => {
+    for (let i = 0; i < n; i++) engine._spawnEnemyBullet(i, -200, 0, 200, '#fff');
+    engine.player.gustCooldown = 0;
+    assert.equal(engine.triggerWindGust(), true);
+  };
+  gust(12);
+  assert.equal(engine.getPublicState().challenge.progress, 0);
+  engine.skipTutorial();
+  gust(4);
+  gust(0);
+  assert.equal(engine.getPublicState().challenge.progress, 4, 'already reflected bullets are ignored');
+  engine.updateRig({ shape: 'car' });
+  gust(10);
+  assert.equal(engine.getPublicState().challenge.progress, 0);
+  const bump = () => {
+    engine._spawnGroup('scout', 0, 0, 0, 1);
+    engine.enemies.length = 1;
+    Object.assign(engine.enemies[0], { x: 0, y: 0 });
+    engine._stepEnemies(0, 0, 0);
+  };
+  engine._spawnMine(0, 0);
+  engine._stepEnemies(0, 0, 0);
+  assert.equal(engine.getPublicState().challenge.progress, 0, 'mines are not aircraft');
+  bump();
+  bump();
+  assert.equal(engine.getPublicState().challenge.progress, 2);
+  bump();
+  assert.deepEqual([...engine.getPublicState().earned], ['破阵先锋']);
+  engine.updateRig({ shape: 'orb' });
+  assert.equal(engine.getPublicState().challenge.progress, 4);
+  const before = engine.score;
+  gust(10);
+  gust(10);
+  assert.equal(engine.score - before, 1000);
+  assert.deepEqual([...engine.getPublicState().earned], ['破阵先锋', '驭风使者']);
 });
 
 test('flying past a star line pays only for touched stars and preserves the gold medal chain', () => {
